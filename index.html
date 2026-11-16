@@ -385,12 +385,28 @@ var YT_API_KEY="AIzaSyCOyQNbTacgwr-21hIcaEtKrqwnj6JxcSE";
     }
   }
   if(!YT_API_KEY)return;
-  api("channels?part=statistics&id="+ID,"st-ch",600000).then(function(d){
-    var s=d.items&&d.items[0]&&d.items[0].statistics;if(!s)return;
+  function sumAll(){
+    var up="UU"+ID.slice(2);
+    function pages(tok,acc){
+      return api("playlistItems?part=contentDetails&maxResults=50&playlistId="+up+(tok?"&pageToken="+tok:""),"st-pl-"+(tok||"0"),600000).then(function(d){
+        (d.items||[]).forEach(function(i){acc.push(i.contentDetails.videoId)});
+        return d.nextPageToken&&acc.length<250?pages(d.nextPageToken,acc):acc;
+      });
+    }
+    return pages("",[]).then(function(ids){
+      var ch=[];for(var i=0;i<ids.length;i+=50)ch.push(ids.slice(i,i+50));
+      return Promise.all(ch.map(function(c){return api("videos?part=statistics&id="+c.join(","),"st-vs-"+c[0]+"-"+c.length,600000)})).then(function(rs){
+        var v=0;rs.forEach(function(d){(d.items||[]).forEach(function(it){v+=+it.statistics.viewCount||0})});
+        return {views:v,count:ids.length};
+      });
+    });
+  }
+  Promise.all([api("channels?part=statistics&id="+ID,"st-ch",600000),sumAll().catch(function(){return {views:0,count:0}})]).then(function(r){
+    var s=r[0].items&&r[0].items[0]&&r[0].items[0].statistics;if(!s)return;
     document.getElementById("stats").hidden=false;
     count(document.getElementById("stSubs"),s.subscriberCount,s.hiddenSubscriberCount);
-    count(document.getElementById("stViews"),s.viewCount);
-    count(document.getElementById("stVids"),s.videoCount);
+    count(document.getElementById("stViews"),Math.max(+s.viewCount||0,r[1].views));
+    count(document.getElementById("stVids"),Math.max(+s.videoCount||0,r[1].count));
   }).catch(fail);
   window.stViews=function(list){
     var ids=list.map(function(v){return v.id}).join(",");
